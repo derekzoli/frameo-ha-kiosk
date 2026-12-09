@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Citofono</title>
+<!--
+  Pannello citofono per il CELLULARE, stesso stile della cornice (cancello.html).
+  Va in /config/www/citofono.html e si apre DENTRO Home Assistant (plancia "Citofono",
+  scheda pagina web): usa l'accesso dell'app HA, quindi niente token in questo file.
+
+  Parametri facoltativi (dopo il ?):
+    cam      telecamera                 default camera.camera_secondstreamprofile
+    every    ms tra le foto             default 600
+    stato    sensore stato citofono     default sensor.vimar_intercom_intercom_stato (vale "ringing" mentre suona)
+    sound    suono                      default /local/dingdong.wav
+    ringsec  il suono si ferma dopo     default 180
+  Pulsanti: script.citofono_apri_cancello / _apri_cancellino / _annulla (chiudono anche la chiamata e la notifica).
+-->
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #0a0c0f; overflow: hidden;
+    font-family: Roboto, Arial, sans-serif; color: #fff; -webkit-user-select: none; user-select: none; }
+  #wrap { position: absolute; inset: 0; display: flex; flex-direction: column; }
+  #camBox { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 46vh; background: #000; overflow: hidden; flex: none; }
+  #cam { width: 100%; height: 100%; object-fit: contain; display: block; transition: transform .25s ease-out; }
+  #zoomtag { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 14px;
+    background: rgba(0,0,0,.6); font-size: 14px; font-weight: bold; display: none; }
+  #msg { position: absolute; top: 8px; left: 8px; right: 8px; padding: 8px 12px; border-radius: 8px;
+    background: rgba(180,30,30,.9); font-size: 14px; display: none; }
+  #main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; padding: 12px 0 20px; }
+  /* campanella + annulla */
+  #ringBox { display: none; flex-direction: column; align-items: center; gap: 14px; }
+  #bell { width: 110px; height: 110px; border-radius: 50%; background: rgba(255,179,0,.95); border: 4px solid #fff;
+    display: flex; align-items: center; justify-content: center; animation: pulse 1.2s infinite; }
+  #bell svg { width: 64px; height: 64px; animation: shake 1.2s infinite; }
+  #ringTxt { font-size: 20px; font-weight: bold; letter-spacing: .5px; }
+  #cancel { width: 200px; height: 64px; border-radius: 32px; background: rgba(198,40,40,.95); border: 4px solid #fff;
+    font-size: 22px; font-weight: bold; display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 6px 20px rgba(0,0,0,.6); }
+  #tapSound { font-size: 13px; color: #f6c177; display: none; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255,179,0,.7); } 70% { box-shadow: 0 0 0 30px rgba(255,179,0,0); } 100% { box-shadow: 0 0 0 0 rgba(255,179,0,0); } }
+  @keyframes shake { 0%,50%,100% { transform: rotate(0); } 10%,30% { transform: rotate(-14deg); } 20%,40% { transform: rotate(14deg); } }
+  /* tastoni tondi */
+  #btns { display: flex; gap: 6vw; justify-content: center; }
+  .cbtn { width: min(40vw, 190px); height: min(40vw, 190px); border-radius: 50%;
+    border: 4px solid rgba(255,255,255,.85); background: rgba(25,118,210,.9); color: #fff;
+    font-size: min(4.3vw, 19px); font-weight: bold; line-height: 1.2; text-align: center;
+    display: flex; align-items: center; justify-content: center; padding: 14px;
+    box-shadow: 0 6px 24px rgba(0,0,0,.6); transition: transform .1s; }
+  .cbtn:active { transform: scale(.96); }
+  #btn2 { background: rgba(0,137,123,.9); }
+  .cbtn.confirm { background: rgba(245,124,0,.95) !important; }
+  .cbtn.busy    { background: rgba(97,97,97,.95) !important; }
+  .cbtn.ok      { background: rgba(46,125,50,.95) !important; }
+  .cbtn.err     { background: rgba(198,40,40,.95) !important; }
+  @media (orientation: landscape) {
+    #wrap { flex-direction: row; }
+    #camBox { width: auto; height: 100%; max-height: none; flex: 1; aspect-ratio: auto; }
+    #main { flex: none; width: 260px; padding: 10px; }
+    #btns { flex-direction: column; gap: 16px; }
+    .cbtn { width: 150px; height: 150px; font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="camBox">
+    <img id="cam" alt="">
+    <div id="zoomtag">ZOOM 2×</div>
+    <div id="msg"></div>
+  </div>
+  <div id="main">
+    <div id="ringBox">
+      <div id="bell"><svg viewBox="0 0 24 24"><path fill="#fff" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6V11c0-3.07-1.64-5.64-4.5-6.32V4a2.5 2.5 0 0 0-5 0v.68C6.63 5.36 5 7.92 5 11v5l-2 2v1h18v-1l-2-2z"/></svg></div>
+      <div id="ringTxt">HANNO SUONATO</div>
+      <div id="cancel">ANNULLA</div>
+    </div>
+    <div id="btns">
+      <div id="btn" class="cbtn">APRI CANCELLO</div>
+      <div id="btn2" class="cbtn">APRI CANCELLINO</div>
+    </div>
+  </div>
+</div>
+<audio id="ding" preload="auto"></audio>
+
+<script>
+(function () {
+  'use strict';
+  function param(n, d) { var m = new RegExp('[?&]' + n + '=([^&#]*)').exec(location.search); return m ? decodeURIComponent(m[1]) : d; }
+  var CAM   = param('cam', 'camera.camera_secondstreamprofile');
+  var EVERY = parseInt(param('every', '600'), 10) || 600;
+  var STATO = param('stato', 'sensor.vimar_intercom_intercom_stato');
+  var SOUND = param('sound', '');   // il din-don lo fa la notifica (rispetta il silenzioso); ?sound=/local/dingdong.wav per averlo anche qui
+  var RINGMAX = (parseInt(param('ringsec', '180'), 10) || 180) * 1000;
+  var S_CANCELLO = 'script.citofono_apri_cancello', S_CANCELLINO = 'script.citofono_apri_cancellino', S_ANNULLA = 'script.citofono_annulla';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var img = $('cam'), msg = $('msg'), ding = $('ding'), ringBox = $('ringBox'), tapSound = { style: {} };
+  function showError(t) { msg.textContent = t || ''; msg.style.display = t ? 'block' : 'none'; }
+
+  // ---------- accesso: usa la sessione dell'app Home Assistant che contiene questa pagina ----------
+  function hass() {
+    try { var h = window.parent.document.querySelector('home-assistant'); return h && h.hass; } catch (e) { return null; }
+  }
+  function callScript(entity) {
+    var h = hass();
+    if (!h) return Promise.reject('no HA');
+    return h.callService('script', 'turn_on', { entity_id: entity });
+  }
+  function state(id) { var h = hass(); return h && h.states[id]; }
+
+  // ---------- telecamera: foto in sequenza ----------
+  var loading = false, lastLoad = Date.now();
+  function nextSnapshot() {
+    if (loading) return;
+    var s = state(CAM);
+    if (!s || !s.attributes.access_token) { setTimeout(nextSnapshot, 1000); return; }
+    loading = true;
+    img.src = '/api/camera_proxy/' + CAM + '?token=' + s.attributes.access_token + '&t=' + Date.now();
+  }
+  img.onload = function () { loading = false; lastLoad = Date.now(); showError(''); setTimeout(nextSnapshot, EVERY); };
+  img.onerror = function () { loading = false; showError('Telecamera non disponibile, riprovo…'); setTimeout(nextSnapshot, 2000); };
+  setInterval(function () { if (Date.now() - lastLoad > 12000) { loading = false; lastLoad = Date.now(); nextSnapshot(); } }, 4000);
+  // in background (schermo spento) non serve scaricare foto
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { loading = false; nextSnapshot(); } });
+
+  // ---------- zoom con doppio tocco ----------
+  var zoomed = false, zoomTimer = null, lastTap = 0, lx = 0, ly = 0, zt = $('zoomtag');
+  function zoomOut() { zoomed = false; clearTimeout(zoomTimer); img.style.transform = 'scale(1)'; zt.style.display = 'none'; }
+  function zoomIn(x, y) {
+    var r = img.getBoundingClientRect();
+    zoomed = true; img.style.transformOrigin = (x - r.left) + 'px ' + (y - r.top) + 'px'; img.style.transform = 'scale(2)';
+    zt.style.display = 'block'; clearTimeout(zoomTimer); zoomTimer = setTimeout(zoomOut, 30000);
+  }
+  img.addEventListener('touchend', function (e) {
+    var t = e.changedTouches[0], now = Date.now();
+    if (now - lastTap < 400 && Math.abs(t.clientX - lx) < 50 && Math.abs(t.clientY - ly) < 50) {
+      e.preventDefault(); lastTap = 0; if (zoomed) zoomOut(); else zoomIn(t.clientX, t.clientY); return;
+    }
+    lastTap = now; lx = t.clientX; ly = t.clientY;
+  });
+  img.addEventListener('dblclick', function (e) { if (zoomed) zoomOut(); else zoomIn(e.clientX, e.clientY); });
+
+  // ---------- campanello: campanella + din-don finché il citofono è in "ringing" ----------
+  var ringing = false, ringTimer = null, stoppedByUser = false;
+  ding.addEventListener('ended', function () { if (ringing) ding.play().catch(function () {}); });
+  function playSound() {
+    if (!SOUND) return;
+    ding.src = SOUND; ding.load();
+    ding.play().then(function () { tapSound.style.display = 'none'; })
+      .catch(function () { tapSound.style.display = 'block'; });   // il telefono blocca l'audio automatico
+  }
+  function ringNow() {
+    zoomOut(); ringing = true; ringBox.style.display = 'flex'; playSound();
+    clearTimeout(ringTimer); ringTimer = setTimeout(stopRing, RINGMAX);
+  }
+  function stopRing() {
+    ringing = false; clearTimeout(ringTimer);
+    try { ding.pause(); ding.removeAttribute('src'); ding.load(); } catch (e) {}
+    ringBox.style.display = 'none'; tapSound.style.display = 'none';
+  }
+  var lastStato = null;
+  setInterval(function () {
+    var s = state(STATO), v = s ? s.state : null;
+    if (v === lastStato) return;
+    if (v === 'ringing' && !stoppedByUser) ringNow();
+    if (v !== 'ringing') { stopRing(); stoppedByUser = false; }   // qualcuno ha risposto/chiuso altrove
+    lastStato = v;
+  }, 500);
+
+  function tap(el, fn) { el.addEventListener('click', fn); }
+  // tocco sulla campanella: se l'audio era bloccato lo fa partire, altrimenti zittisce solo questo telefono
+  tap($('bell'), annulla);
+  function annulla() { stoppedByUser = true; stopRing(); callScript(S_ANNULLA).catch(function () { showError('Errore: annulla non inviato'); }); }
+  tap($('cancel'), annulla);
+
+  // ---------- tastoni tondi: primo tocco = conferma (e zittisce), secondo = apre ----------
+  function makeButton(el, script, label) {
+    var st = 'idle', timer = null;
+    function set(cls, txt) { el.className = 'cbtn ' + cls; el.textContent = txt; }
+    function reset() { st = 'idle'; set('', label); }
+    reset();
+    tap(el, function () {
+      if (ringing) { stoppedByUser = true; stopRing(); }
+      if (st === 'busy') return;
+      clearTimeout(timer);
+      if (st !== 'confirm') { st = 'confirm'; set('confirm', 'TOCCA ANCORA PER CONFERMARE'); timer = setTimeout(reset, 5000); return; }
+      st = 'busy'; set('busy', 'INVIO…');
+      callScript(script).then(function () { set('ok', 'APERTURA INVIATA'); }, function (e) { set('err', 'ERRORE'); })
+        .then(function () { timer = setTimeout(reset, 3000); });
+    });
+  }
+  makeButton($('btn'), S_CANCELLO, 'APRI CANCELLO');
+  makeButton($('btn2'), S_CANCELLINO, 'APRI CANCELLINO');
+
+
+  // avvio: aspetta che l'app HA sia pronta
+  (function wait(n) {
+    if (hass() && hass().states) { nextSnapshot(); return; }
+    if (n > 40) { showError('Apri questa pagina dalla plancia Citofono di Home Assistant.'); return; }
+    setTimeout(function () { wait(n + 1); }, 250);
+  })(0);
+})();
+</script>
+</body>
+</html>

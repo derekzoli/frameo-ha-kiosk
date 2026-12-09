@@ -1,0 +1,22 @@
+# Dashboard section (sections view) with "reboot camera" tiles.
+# Useful when a cheap IP camera stops serving snapshots while RTSP still works.
+# The ONVIF integration creates a button.<camera>_reboot entity for each camera.
+# Sezione di plancia con pulsanti di riavvio delle telecamere (con conferma).
+type: grid
+cards:
+  - type: heading
+    heading: Riavvio telecamere
+    icon: mdi:restart
+  - type: tile
+    entity: button.camera_reboot
+    name: Riavvia cancello
+    icon: mdi:restart
+    color: red
+    hide_state: true
+    tap_action:
+      action: perform-action
+      perform_action: button.press
+      target:
+        entity_id: button.camera_reboot
+      confirmation:
+        text: Riavviare la telecamera cancello? Resta senza immagine per circa un minuto.

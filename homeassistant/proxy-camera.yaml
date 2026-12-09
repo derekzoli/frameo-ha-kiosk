@@ -1,0 +1,11 @@
+# Add to configuration.yaml (then check config and restart HA).
+# A smaller copy of the camera for frames on slow Wi-Fi:
+# ~130 KB per snapshot instead of ~450 KB.
+# Da aggiungere a configuration.yaml: copia ridotta della telecamera per cornici con Wi-Fi lento.
+camera:
+  - platform: proxy
+    entity_id: camera.camera_secondstreamprofile   # your ONVIF sub-stream camera
+    name: Cancello Cornice                          # -> camera.cancello_cornice
+    max_image_width: 960
+    image_quality: 70
+    mode: resize

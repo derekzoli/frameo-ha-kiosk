@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Cancello</title>
+<!--
+  Pannello leggero per cornice Frameo (WebView vecchia, Android 6).
+  Solo JavaScript ES5 + XMLHttpRequest: niente librerie esterne.
+
+  Da copiare in Home Assistant:  /config/www/cancello.html
+  Indirizzo da aprire sulla cornice:
+    http://IP_HA:8123/local/cancello.html?cam=camera.NOME&btn=automation.NOME#TOKEN
+
+  Parametri (dopo il ?):
+    cam   = entita' telecamera            (obbligatorio)
+    btn   = entita' da attivare           (obbligatorio) automation.* / script.* / button.* / input_button.*
+    label = testo del pulsante            (facoltativo, default "APRI CANCELLO")
+    mode  = snap (foto ogni N ms) | stream (MJPEG continuo)   (default snap)
+    every = intervallo foto in ms         (default 1000)
+    par   = foto richieste in parallelo   (default 1, max 4; 2-3 aiuta con Wi-Fi lento/ripetitori)
+    energia = 1 mostra in alto a sinistra sole / casa / prelievo (default spento)
+  Il token (Long-Lived Access Token) va DOPO il #: il browser non lo manda mai al server
+  e non e' scritto in questo file (la cartella /local e' leggibile senza login).
+-->
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden;
+    font-family: Roboto, Arial, sans-serif; color: #fff; -webkit-user-select: none; user-select: none; }
+  #cam, .camx { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; background: #000;
+    -webkit-transition: -webkit-transform .25s ease-out; transition: transform .25s ease-out; }
+  #zoomtag { position: absolute; top: 12px; left: 50%; margin-left: -70px; width: 140px; padding: 6px 0;
+    border-radius: 18px; background: rgba(0,0,0,.6); font-size: 20px; font-weight: bold; text-align: center; display: none; }
+  #msg { position: absolute; top: 12px; left: 12px; right: 12px; padding: 10px 14px; border-radius: 8px;
+    background: rgba(180, 30, 30, .85); font-size: 20px; display: none; }
+  .cbtn { position: absolute; right: 28px; width: 200px; height: 200px; border-radius: 50%;
+    border: 4px solid rgba(255,255,255,.85); background: rgba(25, 118, 210, .88); color: #fff;
+    font-size: 24px; font-weight: bold; line-height: 1.2; text-align: center;
+    display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center;
+    -webkit-justify-content: center; justify-content: center; padding: 18px; box-sizing: border-box;
+    box-shadow: 0 6px 24px rgba(0,0,0,.6); }
+  #btn  { bottom: 24px; }
+  #btn2 { bottom: 244px; background: rgba(0, 137, 123, .88); }
+  .cbtn.confirm { background: rgba(245, 124, 0, .95); }
+  .cbtn.busy    { background: rgba(97, 97, 97, .95); }
+  .cbtn.ok      { background: rgba(46, 125, 50, .95); }
+  .cbtn.err     { background: rgba(198, 40, 40, .95); }
+  /* campanello: icona in alto a destra quando suonano */
+  #bell { position: absolute; right: 48px; top: 28px; width: 160px; height: 160px; border-radius: 50%;
+    background: rgba(255, 179, 0, .95); border: 4px solid #fff; box-sizing: border-box; display: none;
+    box-shadow: 0 0 0 0 rgba(255, 179, 0, .7); -webkit-animation: pulse 1.2s infinite; animation: pulse 1.2s infinite; }
+  #bell svg { width: 96px; height: 96px; margin: 28px; }
+  #bell .t { position: absolute; left: -40px; right: -40px; top: 164px; text-align: center; font-size: 22px;
+    font-weight: bold; text-shadow: 0 2px 6px #000; }
+  #cancel { position: absolute; right: 48px; top: 236px; width: 160px; height: 76px; border-radius: 38px;
+    background: rgba(198, 40, 40, .95); border: 4px solid #fff; box-sizing: border-box; display: none;
+    font-size: 24px; font-weight: bold; text-align: center; line-height: 68px; box-shadow: 0 6px 24px rgba(0,0,0,.6); }
+  @-webkit-keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255,179,0,.7); } 70% { box-shadow: 0 0 0 36px rgba(255,179,0,0); } 100% { box-shadow: 0 0 0 0 rgba(255,179,0,0); } }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255,179,0,.7); } 70% { box-shadow: 0 0 0 36px rgba(255,179,0,0); } 100% { box-shadow: 0 0 0 0 rgba(255,179,0,0); } }
+  /* avviso grande al centro quando si perde il collegamento */
+  #lost { position: absolute; left: 40px; right: 260px; top: 50%; margin-top: -140px; padding: 30px 20px;
+    border-radius: 24px; background: rgba(0,0,0,.78); border: 4px solid rgba(255, 179, 0, .95);
+    font-size: 54px; font-weight: bold; line-height: 1.25; text-align: center; color: #ffb300;
+    text-shadow: 0 2px 8px #000; display: none; }
+  #lost small { display: block; font-size: 30px; color: #fff; font-weight: normal; }
+  #dots { display: inline-block; width: 1.3em; text-align: left; }
+  /* clessidra: resta ferma, poi si capovolge */
+  #lost .hg { display: block; width: 72px; height: 72px; margin: 0 auto 10px;
+    -webkit-animation: hgflip 2s ease-in-out infinite; animation: hgflip 2s ease-in-out infinite; }
+  @-webkit-keyframes hgflip { 0%, 60% { -webkit-transform: rotate(0deg); } 100% { -webkit-transform: rotate(180deg); } }
+  @keyframes hgflip { 0%, 60% { transform: rotate(0deg); } 100% { transform: rotate(180deg); } }
+  #clock { position: absolute; left: 20px; bottom: 16px; font-size: 44px; font-weight: bold;
+    text-shadow: 0 2px 8px #000; line-height: 1.1; }
+  #clock .date { font-size: 22px; font-weight: normal; }
+  /* consumi in alto a sinistra (solo con energia=1) */
+  #energy { position: absolute; left: 16px; top: 16px; display: none; }
+  #energy .pill { display: inline-block; margin-right: 10px; padding: 6px 16px 6px 8px; border-radius: 28px;
+    background: rgba(0,0,0,.62); font-size: 26px; font-weight: bold; line-height: 40px; white-space: nowrap; }
+  #energy .pill svg { width: 30px; height: 30px; vertical-align: -7px; margin: 0 6px 0 4px; }
+</style>
+</head>
+<body>
+<img id="cam" alt="">
+<div id="zoomtag">ZOOM 2×</div>
+<div id="msg"></div>
+<div id="lost"><svg class="hg" viewBox="0 0 24 24"><path fill="#ffb300" d="M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6zm10 14.5V20H8v-3.5l4-4 4 4zm-4-5l-4-4V4h8v3.5l-4 4z"/></svg>SEGNALE PERSO<span id="dots">...</span><small>IN ATTESA DI RICONNESSIONE</small></div>
+<div id="clock"></div>
+<div id="energy">
+  <span class="pill"><svg viewBox="0 0 24 24"><path fill="#ffc107" d="M4 2h16l-2 10H6L4 2zm1.4 2 1.2 6h3.4V4H5.4zm6.6 0v6h3.4l1.2-6H12zM11 13h2v3h3v2H8v-2h3v-3z"/></svg><span id="eSole">–</span></span>
+  <span class="pill"><svg viewBox="0 0 24 24"><path fill="#64b5f6" d="M12 3 2 12h3v8h14v-8h3L12 3zm1 15h-2v-4H9l4-6v4h2l-2 6z"/></svg><span id="eCasa">–</span></span>
+  <span class="pill"><svg viewBox="0 0 24 24"><path fill="#ef5350" d="M8.28 5.45 6.5 4.55 7.76 2h8.48l1.26 2.55-1.78.9L15 4H9l-.72 1.45M18.62 8h-4.53l-.79-3h-2.6l-.79 3H5.38L4.1 10.55l1.79.89.73-1.44h10.76l.72 1.45 1.8-.9L18.62 8m-1.15 14H15.2l-3.2-4.27L8.8 22H6.53L10 17.37V12h4v5.37L17.47 22M11 13v3.29l1-1.33 1 1.33V13h-2z"/></svg><span id="ePrel">–</span></span>
+</div>
+<div id="bell"><svg viewBox="0 0 24 24"><path fill="#fff" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6V11c0-3.07-1.64-5.64-4.5-6.32V4a2.5 2.5 0 0 0-5 0v.68C6.63 5.36 5 7.92 5 11v5l-2 2v1h18v-1l-2-2z"/></svg><div class="t">HANNO SUONATO</div></div>
+<div id="cancel">ANNULLA</div>
+<div id="btn2" class="cbtn">…</div>
+<div id="btn" class="cbtn">…</div>
+<audio id="ding" preload="auto"></audio>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---------- parametri ----------
+  function param(name, def) {
+    var m = new RegExp('[?&]' + name + '=([^&#]*)').exec(location.search);
+    return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : def;
+  }
+  var CAM   = param('cam', '');
+  var BTN   = param('btn', '');
+  var LABEL = param('label', 'APRI CANCELLO');
+  var MODE  = param('mode', 'snap');
+  var EVERY = parseInt(param('every', '1000'), 10) || 1000;
+  var WIDTH = parseInt(param('width', '0'), 10) || 0;   // ridimensiona le foto lato Home Assistant (es. 640)
+  // secondo pulsante e campanello (citofono Vimar); "none" per disattivarli
+  var BTN2   = param('btn2', 'button.vimar_intercom_apri_porta');
+  var LABEL2 = param('label2', 'APRI CANCELLINO');
+  var RING   = param('ring', 'event.vimar_intercom_doorbell');
+  var SOUND  = param('sound', '/local/dingdong.wav');
+  // chiude la chiamata sul citofono (603 Decline: smette di suonare in tutta casa)
+  var DECLINE = param('decline', 'button.vimar_intercom_rifiuta');
+  // il suono si ripete finche' non si tocca "apri cancello", "apri cancellino" o "annulla"; per sicurezza si ferma dopo ringsec
+  var RINGMAX = (parseInt(param('ringsec', '180'), 10) || 180) * 1000;
+  var TOKEN = (location.hash || '').replace(/^#/, '');
+  var BASE  = location.protocol + '//' + location.host;
+
+  var img = document.getElementById('cam');
+  var btn = document.getElementById('btn');
+  var msg = document.getElementById('msg');
+  var clk = document.getElementById('clock');
+
+  function showError(text) { msg.textContent = text; msg.style.display = text ? 'block' : 'none'; }
+
+  if (!TOKEN || !CAM || !BTN) {
+    showError('Configurazione mancante: servono ?cam=...&btn=... e #TOKEN nell\'indirizzo.');
+    btn.style.display = 'none';
+    return;
+  }
+
+  // ---------- chiamate API ----------
+  function api(method, path, body, done) {
+    var x = new XMLHttpRequest();
+    x.open(method, BASE + path, true);
+    x.setRequestHeader('Authorization', 'Bearer ' + TOKEN);
+    x.setRequestHeader('Content-Type', 'application/json');
+    x.timeout = 10000;
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      var data = null;
+      try { data = JSON.parse(x.responseText); } catch (e) {}
+      done(x.status >= 200 && x.status < 300 ? null : (x.status || 'rete'), data);
+    };
+    x.send(body ? JSON.stringify(body) : null);
+  }
+
+  // ---------- telecamera ----------
+  // Le immagini non possono mandare l'header Authorization: si usa l'access_token
+  // della telecamera (attributo dell'entita', cambia ogni ~5 minuti).
+  var camToken = '';
+  var loading = false;
+
+  // avviso grande al centro quando si perde il collegamento
+  var lost = document.getElementById('lost');
+  var dots = document.getElementById('dots'), dotN = 0, lostOn = false;
+  function showLost(on) { lostOn = !!on; lost.style.display = on ? 'block' : 'none'; }
+  // puntini che si riempiono: . .. ... (gira sempre, aggiorna solo quando l'avviso e' visibile)
+  setInterval(function () {
+    if (!lostOn) return;
+    dotN = (dotN + 1) % 4;
+    dots.innerHTML = ['&nbsp;', '.', '..', '...'][dotN];
+  }, 500);
+
+  function refreshCamToken(cb) {
+    api('GET', '/api/states/' + CAM, null, function (err, data) {
+      if (err || !data || !data.attributes || !data.attributes.access_token) {
+        // dopo un riavvio HA risponde prima che la telecamera sia pronta (entita' senza access_token).
+        // L'avviso "segnale perso" lo decidono i controlli sulle immagini, non una singola risposta persa.
+        if (err === 401) showError('Token non valido (401).');
+        if (cb) cb(false);
+        return;
+      }
+      showError('');
+      camToken = data.attributes.access_token;
+      if (cb) cb(true);
+    });
+  }
+  // prova finche' la telecamera non e' pronta (ogni 5 s), poi avvia
+  var booting = false;
+  function boot() {
+    if (booting) return;
+    booting = true;
+    refreshCamToken(function (ok) {
+      booting = false;
+      if (ok) start(); else setTimeout(boot, 5000);
+    });
+  }
+
+  // Modalita' foto: PAR richieste in parallelo (utile con Wi-Fi lento, dove si aspetta piu' la
+  // risposta che il download). Ogni richiesta ha la sua immagine; si mostra sempre la piu' recente.
+  var PAR = MODE === 'stream' ? 1 : Math.max(1, Math.min(4, parseInt(param('par', '1'), 10) || 1));
+  var cams = [img];
+  for (var k = 1; k < PAR; k++) {
+    var cl = img.cloneNode(false);
+    cl.removeAttribute('id'); cl.className = 'camx'; cl.style.visibility = 'hidden';
+    img.parentNode.insertBefore(cl, img.nextSibling);
+    cams.push(cl);
+  }
+  var shownT = 0;
+  function showOnly(el) { for (var i = 0; i < cams.length; i++) cams[i].style.visibility = cams[i] === el ? 'visible' : 'hidden'; }
+
+  var lastLoad = Date.now();
+  function nextSnapshot(el) {
+    if (el._busy || !camToken) return;
+    el._busy = true;
+    el._t = Date.now();
+    el.src = BASE + '/api/camera_proxy/' + CAM + '?token=' + camToken +
+      (WIDTH ? '&width=' + WIDTH : '') + '&t=' + el._t;
+  }
+  // controllo (modalita' foto): con Wi-Fi debole una singola foto persa e' normale, quindi
+  // l'avviso compare solo se non arriva NESSUNA foto da 10 s; dopo 20 s si riparte da capo
+  setInterval(function () {
+    if (MODE === 'stream') return;
+    var idle = Date.now() - lastLoad;
+    if (idle > 10000) showLost(true);
+    if (idle > 20000) {
+      lastLoad = Date.now() - 10000;   // riprova di nuovo tra 10 s, avviso ancora visibile
+      for (var i = 0; i < cams.length; i++) cams[i]._busy = false;
+      boot();
+    }
+  }, 2000);
+  var errCount = 0;
+  function wire(el) {
+    el.onload = function () {
+      el._busy = false; lastLoad = Date.now(); errCount = 0; showError(''); showLost(false);
+      if (MODE === 'snap') {
+        if ((el._t || 0) >= shownT) { shownT = el._t || 0; showOnly(el); }   // una foto piu' vecchia non copre una piu' nuova
+        setTimeout(function () { nextSnapshot(el); }, EVERY);
+      }
+    };
+    el.onerror = function () {
+      el._busy = false;
+      if (MODE === 'stream') {
+        showLost(true);
+        setTimeout(boot, 3000);   // flusso interrotto: rinnova e riapre
+        return;
+      }
+      // se la foto rotta era quella visibile, mostra un'altra gia' caricata (niente schermo nero)
+      if (el.style.visibility !== 'hidden') {
+        for (var i = 0; i < cams.length; i++) {
+          if (cams[i] !== el && cams[i].complete && cams[i].naturalWidth) { showOnly(cams[i]); break; }
+        }
+      }
+      // foto persa: riprova la stessa richiesta; solo dopo molti errori di fila rinnova il token
+      if (++errCount >= 2 * cams.length) { errCount = 0; setTimeout(boot, 2000); }
+      else setTimeout(function () { nextSnapshot(el); }, 1500);
+    };
+  }
+  for (var w = 0; w < cams.length; w++) wire(cams[w]);
+
+  function start() {
+    if (MODE === 'stream') {
+      img.src = BASE + '/api/camera_proxy_stream/' + CAM + '?token=' + camToken;
+    } else {
+      // partenze sfalsate, cosi' le foto arrivano distribuite nel tempo
+      for (var i = 0; i < cams.length; i++) {
+        (function (el, d) { setTimeout(function () { nextSnapshot(el); }, d); })(cams[i], i * 400);
+      }
+    }
+  }
+
+  boot();
+  // rinnova il token della telecamera ogni 4 minuti; in modalita' stream riapre il flusso
+  setInterval(function () {
+    refreshCamToken(function (ok) { if (ok && MODE === 'stream') start(); });
+  }, 4 * 60 * 1000);
+
+  // ---------- ripresa dopo riavvio di Home Assistant ----------
+  // controlla ogni 5 s che HA risponda. Con Wi-Fi debole qualche risposta si perde: l'avviso compare
+  // dopo 4 errori di fila (~20 s) e la pagina si ricarica solo se HA e' rimasto giu' almeno ~30 s
+  // (un vero riavvio), non per un calo di pochi secondi.
+  var haFails = 0;
+  setInterval(function () {
+    api('GET', '/api/', null, function (err) {
+      if (err) {
+        haFails++;
+        if (haFails >= 4) showLost(true);
+        return;
+      }
+      if (haFails >= 6) { location.reload(); return; }
+      haFails = 0;
+    });
+  }, 5000);
+
+  // stream bloccato senza errori (succede quando HA si riavvia o il Wi-Fi cade):
+  // confronta una miniatura dell'immagine ogni 5 s; se non cambia per 20 s riapre il flusso
+  if (MODE === 'stream') {
+    var cv = document.createElement('canvas'); cv.width = 32; cv.height = 18;
+    var cx = cv.getContext && cv.getContext('2d');
+    var lastSig = -1, sameCount = 0;
+    setInterval(function () {
+      if (!cx || !img.naturalWidth) return;
+      var sig = 0;
+      try {
+        cx.drawImage(img, 0, 0, 32, 18);
+        var px = cx.getImageData(0, 0, 32, 18).data;
+        for (var i = 0; i < px.length; i += 4) sig = (sig * 31 + px[i] + px[i + 1] * 3 + px[i + 2] * 7) % 1000000007;
+      } catch (e) { cx = null; return; }   // se il browser non lo permette, rinuncia
+      if (sig === lastSig) {
+        if (++sameCount >= 4) { sameCount = 0; showLost(true); boot(); }
+      } else { sameCount = 0; lastSig = sig; if (haFails < 4) showLost(false); }   // le immagini scorrono
+    }, 5000);
+  }
+
+  // ---------- pulsanti con conferma ----------
+  var SERVICES = { automation: 'automation/trigger', script: 'script/turn_on',
+                   button: 'button/press', input_button: 'input_button/press', lock: 'lock/unlock' };
+
+  function makeButton(el, entity, label, onTouch) {
+    var service = SERVICES[entity.split('.')[0]];
+    if (!service) { showError('Entita\' pulsante non supportata: ' + entity); el.style.display = 'none'; return; }
+    var state = 'idle', timer = null;
+    function setBtn(cls, text) { el.className = 'cbtn ' + cls; el.textContent = text; }
+    function reset() { state = 'idle'; setBtn('', label); }
+    reset();
+
+    function press() {
+      if (onTouch) onTouch();
+      if (state === 'busy') return;
+      clearTimeout(timer);
+      if (state !== 'confirm') {
+        state = 'confirm';
+        setBtn('confirm', 'TOCCA ANCORA PER CONFERMARE');
+        timer = setTimeout(reset, 5000);
+        return;
+      }
+      state = 'busy';
+      setBtn('busy', 'INVIO…');
+      api('POST', '/api/services/' + service, { entity_id: entity }, function (err) {
+        if (err) { setBtn('err', 'ERRORE (' + err + ')'); }
+        else     { setBtn('ok', 'APERTURA INVIATA'); }
+        timer = setTimeout(reset, 3000);
+      });
+    }
+    // touchend per reattivita' sui vecchi WebView, click come riserva
+    var touched = false;
+    el.addEventListener('touchend', function (e) { e.preventDefault(); touched = true; press(); }, false);
+    el.addEventListener('click', function () { if (!touched) press(); touched = false; }, false);
+  }
+
+  // ---------- zoom con doppio tocco ----------
+  // doppio tocco su un punto: ingrandisce 2x li'; altro doppio tocco: torna intero.
+  // torna intero da solo dopo ZOOMSEC secondi o quando suonano.
+  var ZOOM = parseFloat(param('zoom', '2')) || 2;
+  var ZOOMSEC = (parseInt(param('zoomsec', '30'), 10) || 30) * 1000;
+  var zoomTag = document.getElementById('zoomtag');
+  zoomTag.textContent = 'ZOOM ' + ZOOM + '×';
+  var zoomed = false, zoomTimer = null, lastTap = 0, lastX = 0, lastY = 0;
+
+  function setTransform(origin, scale) {
+    for (var i = 0; i < cams.length; i++) {
+      var s = cams[i].style;
+      s.webkitTransformOrigin = origin; s.transformOrigin = origin;
+      s.webkitTransform = scale; s.transform = scale;
+    }
+  }
+  function zoomOut() {
+    zoomed = false; clearTimeout(zoomTimer);
+    setTransform(img.style.transformOrigin || '50% 50%', 'scale(1)');
+    zoomTag.style.display = 'none';
+  }
+  function zoomIn(x, y) {
+    zoomed = true;
+    setTransform(x + 'px ' + y + 'px', 'scale(' + ZOOM + ')');
+    zoomTag.style.display = 'block';
+    clearTimeout(zoomTimer);
+    zoomTimer = setTimeout(zoomOut, ZOOMSEC);
+  }
+  function camTap(x, y) {
+    var now = Date.now();
+    if (now - lastTap < 400 && Math.abs(x - lastX) < 60 && Math.abs(y - lastY) < 60) {
+      lastTap = 0;
+      if (zoomed) zoomOut(); else zoomIn(x, y);
+      return;
+    }
+    lastTap = now; lastX = x; lastY = y;
+  }
+  for (var ci = 0; ci < cams.length; ci++) {
+    cams[ci].addEventListener('touchend', function (e) {
+      e.preventDefault();
+      var t = e.changedTouches && e.changedTouches[0];
+      if (t) camTap(t.clientX, t.clientY);
+    }, false);
+    cams[ci].addEventListener('dblclick', function (e) { if (zoomed) zoomOut(); else zoomIn(e.clientX, e.clientY); }, false);
+  }
+
+  // ---------- campanello ----------
+  // controlla ogni 2 s lo stato dell'entita' evento: cambia (timestamp) ad ogni squillo
+  var bell = document.getElementById('bell');
+  var cancel = document.getElementById('cancel');
+  var ding = document.getElementById('ding');
+  var lastRing = null, bellTimer = null, ringing = false;
+  // Il WebView della cornice (v44) ignora pause() su un audio in loop:
+  // la ripetizione la gestiamo noi (evento "ended") e per fermare scolleghiamo il file.
+  ding.addEventListener('ended', function () {
+    if (ringing) { try { ding.play(); } catch (e) {} }
+  }, false);
+
+  // tocco dell'utente (Annulla, campanella, Apri cancello, Apri cancellino): zittisce anche il citofono
+  function userStop() {
+    var wasRinging = ringing;
+    stopRing();
+    if (wasRinging && DECLINE && DECLINE !== 'none') {
+      api('POST', '/api/services/button/press', { entity_id: DECLINE }, function () {});
+    }
+  }
+  function stopRing() {
+    ringing = false;
+    try { ding.pause(); } catch (e) {}
+    try { ding.removeAttribute('src'); ding.load(); } catch (e) {}
+    bell.style.display = 'none';
+    cancel.style.display = 'none';
+    clearTimeout(bellTimer);
+  }
+  function ringNow() {
+    zoomOut();
+    ringing = true;
+    bell.style.display = 'block';
+    cancel.style.display = 'block';
+    if (SOUND) { try { ding.src = BASE + SOUND; ding.load(); ding.play(); } catch (e) {} }
+    clearTimeout(bellTimer);
+    bellTimer = setTimeout(stopRing, RINGMAX);
+  }
+  function onTap(el, fn) {
+    var touched = false;
+    el.addEventListener('touchend', function (e) { e.preventDefault(); touched = true; fn(); }, false);
+    el.addEventListener('click', function () { if (!touched) fn(); touched = false; }, false);
+  }
+  onTap(cancel, userStop);
+  onTap(bell, userStop);
+
+  // toccare "apri cancello" o "apri cancellino" ferma subito il suono (poi serve il secondo tocco per aprire)
+  makeButton(btn, BTN, LABEL, userStop);
+  if (BTN2 && BTN2 !== 'none') makeButton(document.getElementById('btn2'), BTN2, LABEL2, userStop);
+  else document.getElementById('btn2').style.display = 'none';
+
+  if (RING && RING !== 'none') {
+    setInterval(function () {
+      api('GET', '/api/states/' + RING, null, function (err, data) {
+        if (err || !data) return;
+        var s = data.state;
+        // durante un riavvio di HA lo stato passa da "unavailable": non va memorizzato,
+        // altrimenti al ritorno dell'orario precedente sembrerebbe uno squillo
+        if (s === 'unavailable' || s === 'unknown') return;
+        if (lastRing === null) { lastRing = s; return; }   // primo valore: solo memorizza
+        if (s !== lastRing) ringNow();
+        lastRing = s;
+      });
+    }, 2000);
+  }
+
+  // ---------- consumi (solo con energia=1) ----------
+  if (param('energia', '0') === '1') {
+    document.getElementById('energy').style.display = 'block';
+    var EN = [['eSole', param('esole', 'sensor.produzione_pannelli_power')],
+              ['eCasa', param('ecasa', 'sensor.consumo_totale')],
+              ['ePrel', param('eprel', 'sensor.prelievo_rete')]];
+    var fmtKw = function (data) {
+      var v = parseFloat(data.state);
+      if (isNaN(v)) return '–';
+      var u = (data.attributes && data.attributes.unit_of_measurement) || 'W';
+      if (u === 'W') v = v / 1000; else if (u === 'MW') v = v * 1000;
+      if (v < 0) v = 0;
+      return v.toFixed(2).replace('.', ',') + ' kW';
+    };
+    var pollEnergy = function () {
+      for (var i = 0; i < EN.length; i++) {
+        (function (id, ent) {
+          api('GET', '/api/states/' + ent, null, function (err, data) {
+            if (!err && data) document.getElementById(id).textContent = fmtKw(data);
+          });
+        })(EN[i][0], EN[i][1]);
+      }
+    };
+    pollEnergy(); setInterval(pollEnergy, 10000);
+  }
+
+  // ---------- orologio ----------
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  var GIORNI = ['Domenica', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato'];
+  var MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio',
+              'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+  function tick() {
+    var d = new Date();
+    clk.innerHTML = pad(d.getHours()) + ':' + pad(d.getMinutes()) +
+      '<div class="date">' + GIORNI[d.getDay()] + ' ' + d.getDate() + ' ' + MESI[d.getMonth()] + '</div>';
+  }
+  tick(); setInterval(tick, 10000);
+
+  // ricarica la pagina ogni 6 ore per evitare accumuli di memoria
+  setTimeout(function () { location.reload(); }, 6 * 3600 * 1000);
+})();
+</script>
+</body>
+</html>

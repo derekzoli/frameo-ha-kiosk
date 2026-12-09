@@ -1,0 +1,21 @@
+{
+  "title": "Citofono",
+  "kiosk_mode": {
+    "kiosk": true
+  },
+  "views": [
+    {
+      "title": "Citofono",
+      "path": "citofono",
+      "icon": "mdi:doorbell-video",
+      "type": "panel",
+      "cards": [
+        {
+          "type": "iframe",
+          "url": "/local/citofono.html?v=2",
+          "allow": "autoplay; fullscreen"
+        }
+      ]
+    }
+  ]
+}

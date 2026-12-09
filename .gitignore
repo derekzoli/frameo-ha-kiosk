@@ -1,0 +1,5 @@
+token.txt
+*.token
+secrets.yaml
+.claude/
+*.bak*
