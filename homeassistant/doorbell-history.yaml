@@ -1,0 +1,164 @@
+# Doorbell: notification with a photo, photo history (15 days) and call handling.
+# Citofono: notifica con foto, storico delle foto (15 giorni) e gestione della chiamata.
+# NOT a single file: copy each section into the file named above it.
+# NON e' un file unico: copiate ogni sezione nel file indicato.
+#
+# Used by www/citofono.html: the three scripts are its buttons, the photos in
+# /media/campanello are its history ("STORICO"), svuota_storico_campanello empties it.
+# Replace the camera and intercom entities with yours; notify.notify reaches every phone.
+# Sostituite telecamere e citofono con i vostri; notify.notify arriva a tutti i telefoni.
+
+# ---------- configuration.yaml ----------
+shell_command:
+  # deletes photos older than 15 days / cancella le foto con piu' di 15 giorni
+  pulisci_foto_campanello: "find /media/campanello -type f -name '*.jpg' -mtime +14 -delete"
+  # deletes ALL the photos ("SVUOTA STORICO" button) / cancella TUTTE le foto
+  svuota_storico_campanello: "find /media/campanello -type f -name '*.jpg' -delete"
+
+# ---------- scripts.yaml ----------
+citofono_annulla:
+  alias: Citofono - Annulla chiamata
+  icon: mdi:phone-hangup
+  mode: single
+  sequence:
+  - action: button.press
+    target:
+      entity_id: button.vimar_intercom_rifiuta
+  - action: notify.notify
+    data:
+      message: clear_notification
+      data:
+        tag: campanello
+citofono_apri_cancellino:
+  alias: Citofono - Apri cancellino
+  icon: mdi:door-open
+  mode: single
+  sequence:
+  - action: button.press
+    target:
+      entity_id: button.vimar_intercom_apri_porta
+  - delay: 00:00:01
+  - action: button.press
+    target:
+      entity_id: button.vimar_intercom_rifiuta
+  - action: notify.notify
+    data:
+      message: clear_notification
+      data:
+        tag: campanello
+citofono_apri_cancello:
+  alias: Citofono - Apri cancello
+  icon: mdi:gate-open
+  mode: single
+  sequence:
+  - action: script.apri_cancello
+  - action: button.press
+    target:
+      entity_id: button.vimar_intercom_rifiuta
+  - action: notify.notify
+    data:
+      message: clear_notification
+      data:
+        tag: campanello
+
+# ---------- automations.yaml ----------
+- id: citofono_campanello_notifica
+  alias: Citofono - Campanello, notifica e apri plancia sul cellulare
+  description: Quando suonano al Vimar manda la notifica con la foto, apre la plancia Citofono e ripete il suono della notifica finché suona (il telefono silenziato resta muto)
+  mode: single
+  max_exceeded: silent
+  triggers:
+  - trigger: state
+    entity_id: event.vimar_intercom_doorbell
+    not_from:
+    - unavailable
+    - unknown
+    not_to:
+    - unavailable
+    - unknown
+  actions:
+  - action: notify.notify
+    data: &campanello
+      title: 🔔 Suonano al cancello
+      message: Tocca per vedere la telecamera
+      data:
+        tag: campanello
+        clickAction: /dashboard-citofono/0
+        url: /dashboard-citofono/0
+        image: /api/camera_proxy/camera.cancello_cornice
+        channel: Campanello
+        importance: high
+        priority: high
+        ttl: 0
+        sticky: 'true'
+        actions:
+        - action: URI
+          title: Vedi foto
+          uri: entityId:camera.cancello_cornice
+        - action: CITOFONO_ANNULLA
+          title: Annulla
+  - variables:
+      foto_ora: "{{ now().strftime('%Y-%m-%d_%H-%M-%S') }}"
+  - alias: Salva la foto del cancello (Media > campanello, tenute 15 giorni)
+    action: camera.snapshot
+    continue_on_error: true
+    target:
+      entity_id: camera.cancello_cornice
+    data:
+      filename: "/media/campanello/{{ foto_ora }}_cancello.jpg"
+  - alias: Sovrascrive con la foto del cancello in alta risoluzione (1920x1080); se non riesce resta quella leggera
+    action: camera.snapshot
+    continue_on_error: true
+    target:
+      entity_id: camera.camera_secondstreamprofile
+    data:
+      filename: "/media/campanello/{{ foto_ora }}_cancello.jpg"
+  - alias: Salva la foto del videocitofono (stessa ora della foto del cancello)
+    action: camera.snapshot
+    continue_on_error: true
+    target:
+      entity_id: camera.vimar_intercom_intercom
+    data:
+      filename: "/media/campanello/{{ foto_ora }}_citofono.jpg"
+  - action: notify.notify
+    data:
+      message: command_webview
+      data:
+        command: /dashboard-citofono/0
+        priority: high
+        ttl: 0
+  - repeat:
+      while:
+      - condition: state
+        entity_id: sensor.vimar_intercom_intercom_stato
+        state: ringing
+      - condition: template
+        value_template: '{{ repeat.index <= 45 }}'
+      sequence:
+      - delay: 00:00:04
+      - if:
+        - condition: state
+          entity_id: sensor.vimar_intercom_intercom_stato
+          state: ringing
+        then:
+        - action: notify.notify
+          data: *campanello
+- id: citofono_azione_notifica
+  alias: Citofono - Pulsante Annulla dalla notifica
+  mode: single
+  triggers:
+  - trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: CITOFONO_ANNULLA
+  actions:
+  - action: script.citofono_annulla
+- id: campanello_pulizia_foto
+  alias: Campanello - Pulizia foto vecchie
+  description: Ogni notte cancella le foto del campanello con piu' di 15 giorni.
+  mode: single
+  triggers:
+  - trigger: time
+    at: 03:15:00
+  actions:
+  - action: shell_command.pulisci_foto_campanello

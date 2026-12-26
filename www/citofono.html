@@ -16,6 +16,9 @@
     sound    suono                      default /local/dingdong.wav
     ringsec  il suono si ferma dopo     default 180
   Pulsanti: script.citofono_apri_cancello / _apri_cancellino / _annulla (chiudono anche la chiamata e la notifica).
+  STORICO: sfoglia le foto salvate a ogni squillo in /media/campanello
+  (zoom: due dita o doppio tocco; da ingrandita si sposta con un dito)
+  (AAAA-MM-GG_HH-MM-SS_cancello.jpg e _citofono.jpg), dalla piu' recente.
 -->
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -54,6 +57,44 @@
   .cbtn.busy    { background: rgba(97,97,97,.95) !important; }
   .cbtn.ok      { background: rgba(46,125,50,.95) !important; }
   .cbtn.err     { background: rgba(198,40,40,.95) !important; }
+  /* pulsante e galleria foto delle scampanellate */
+  #fotoBtn { margin-top: 4px; padding: 10px 22px; border-radius: 24px; border: 2px solid rgba(255,255,255,.5);
+    background: rgba(255,255,255,.08); font-size: 16px; font-weight: bold; letter-spacing: .4px; }
+  #gal { position: fixed; inset: 0; z-index: 10; background: #0a0c0f; display: none; flex-direction: column; }
+  #gTop { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,.12); }
+  #gClose { width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.1); font-size: 24px;
+    display: flex; align-items: center; justify-content: center; flex: none; }
+  #gTitle { flex: 1; text-align: center; font-size: 18px; font-weight: bold; line-height: 1.25; }
+  #gTitle small { display: block; font-size: 13px; font-weight: normal; color: #aab; }
+  #gCount { flex: none; min-width: 44px; text-align: right; font-size: 14px; color: #aab; }
+  #gBody { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+  .gFig { position: relative; flex: 1; min-height: 0; background: #000; border-radius: 10px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; }
+  .gFig img { width: 100%; height: 100%; object-fit: contain; display: block; transform-origin: 50% 50%; touch-action: none; }
+  .gFig { touch-action: none; }
+  .gFig b { position: absolute; right: 8px; top: 8px; padding: 3px 10px; border-radius: 12px;
+    background: rgba(0,0,0,.65); font-size: 13px; display: none; }
+  .gFig span { position: absolute; left: 8px; top: 8px; padding: 3px 10px; border-radius: 12px;
+    background: rgba(0,0,0,.65); font-size: 13px; font-weight: bold; }
+  .gFig em { position: absolute; color: #889; font-style: normal; font-size: 14px; }
+  #gEmpty { flex: 1; display: none; align-items: center; justify-content: center; text-align: center; color: #aab; font-size: 17px; padding: 20px; }
+  #gNav { flex: none; display: flex; gap: 10px; padding: 10px 12px 16px; }
+  #gNav div { flex: 1; height: 56px; border-radius: 28px; background: rgba(25,118,210,.9); font-size: 16px; font-weight: bold;
+    display: flex; align-items: center; justify-content: center; }
+  #gNav div.off { opacity: .3; }
+  #gClear { flex: none; margin: 0 12px 14px; height: 46px; border-radius: 23px; border: 2px solid rgba(198,40,40,.9);
+    color: #ff8a80; font-size: 15px; font-weight: bold; display: flex; align-items: center; justify-content: center; }
+  #gClear.confirm { background: rgba(245,124,0,.95); border-color: #fff; color: #fff; }
+  #gAsk { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.75); display: none; align-items: center; justify-content: center; padding: 20px; }
+  #gAsk > div { width: 100%; max-width: 360px; background: #1b1e24; border-radius: 18px; padding: 22px 18px 18px; text-align: center;
+    border: 2px solid rgba(198,40,40,.9); }
+  #gAskTxt { font-size: 18px; font-weight: bold; line-height: 1.35; }
+  #gAskTxt small { display: block; margin-top: 8px; font-size: 14px; font-weight: normal; color: #aab; }
+  #gAskBtns { display: flex; gap: 10px; margin-top: 20px; }
+  #gAskBtns div { flex: 1; height: 52px; border-radius: 26px; font-size: 16px; font-weight: bold; display: flex; align-items: center; justify-content: center; }
+  #gNo { background: rgba(255,255,255,.12); }
+  #gYes { background: rgba(198,40,40,.95); }
+  @media (orientation: landscape) { #gBody { flex-direction: row; } }
   @media (orientation: landscape) {
     #wrap { flex-direction: row; }
     #camBox { width: auto; height: 100%; max-height: none; flex: 1; aspect-ratio: auto; }
@@ -80,8 +121,23 @@
       <div id="btn" class="cbtn">APRI CANCELLO</div>
       <div id="btn2" class="cbtn">APRI CANCELLINO</div>
     </div>
+    <div id="fotoBtn">📷 STORICO</div>
   </div>
 </div>
+<div id="gal">
+  <div id="gTop"><div id="gClose">✕</div><div id="gTitle">Storico</div><div id="gCount"></div></div>
+  <div id="gBody">
+    <div class="gFig" id="gF1"><img id="gI1" alt=""><em>caricamento…</em><span>Cancello</span><b>ZOOM</b></div>
+    <div class="gFig" id="gF2"><img id="gI2" alt=""><em>caricamento…</em><span>Videocitofono</span><b>ZOOM</b></div>
+  </div>
+  <div id="gEmpty">Lo storico è vuoto<br>(si tengono le scampanellate degli ultimi 15 giorni)</div>
+  <div id="gNav"><div id="gNew">‹ PIÙ RECENTE</div><div id="gOld">PIÙ VECCHIA ›</div></div>
+  <div id="gClear">🗑 SVUOTA STORICO</div>
+</div>
+<div id="gAsk"><div>
+  <div id="gAskTxt">Cancellare tutto lo storico?</div>
+  <div id="gAskBtns"><div id="gNo">ANNULLA</div><div id="gYes">SÌ, CANCELLA</div></div>
+</div></div>
 <audio id="ding" preload="auto"></audio>
 
 <script>
@@ -194,6 +250,173 @@
   makeButton($('btn'), S_CANCELLO, 'APRI CANCELLO');
   makeButton($('btn2'), S_CANCELLINO, 'APRI CANCELLINO');
 
+  // ---------- foto delle scampanellate (cartella Media > campanello), dalla piu' recente ----------
+  var FOTO_DIR = 'media-source://media_source/local/campanello';
+  var RX = /^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})(?:_(cancello|citofono))?\.jpg$/;
+  var GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+  var gal = $('gal'), items = [], gi = 0, gSeq = 0;
+  function loadFoto() {
+    return hass().callWS({ type: 'media_source/browse_media', media_content_id: FOTO_DIR }).then(function (r) {
+      var map = {};
+      (r.children || []).forEach(function (c) {
+        var m = RX.exec(c.title || '');
+        if (!m) return;
+        var k = m.slice(1, 7).join('');
+        if (!map[k]) map[k] = { k: k, y: +m[1], mo: +m[2], d: +m[3], t: m[4] + ':' + m[5] + ':' + m[6] };
+        map[k][m[7] || 'cancello'] = c.media_content_id;
+      });
+      items = Object.keys(map).sort().reverse().map(function (k) { return map[k]; });
+    });
+  }
+  function setFoto(n, id, seq) {
+    var fig = $('gF' + n), im = $('gI' + n), em = fig.querySelector('em');
+    im.removeAttribute('src'); im.style.visibility = 'hidden';
+    em.textContent = id ? 'caricamento…' : 'foto non disponibile'; em.style.display = 'block';
+    if (!id) return;
+    hass().callWS({ type: 'media_source/resolve_media', media_content_id: id }).then(function (r) {
+      if (seq !== gSeq) return;   // nel frattempo si e' passati a un'altra foto
+      im.onload = function () { em.style.display = 'none'; im.style.visibility = 'visible'; };
+      im.onerror = function () { em.textContent = 'foto non disponibile'; };
+      im.src = r.url;
+    }, function () { em.textContent = 'foto non disponibile'; });
+  }
+  // ---------- zoom delle foto: due dita per ingrandire, doppio tocco 2,5x / torna intera, un dito per spostarsi ----------
+  var zooms = [];
+  function makeZoom(fig) {
+    var im = fig.querySelector('img'), tag = fig.querySelector('b');
+    var z = { s: 1, x: 0, y: 0 };
+    function clamp() {
+      var w = fig.clientWidth, h = fig.clientHeight;
+      if (z.s < 1.02) { z.s = 1; z.x = 0; z.y = 0; }
+      var mx = (z.s - 1) * w / 2, my = (z.s - 1) * h / 2;
+      z.x = Math.max(-mx, Math.min(mx, z.x)); z.y = Math.max(-my, Math.min(my, z.y));
+    }
+    function apply(anim) {
+      clamp();
+      im.style.transition = anim ? 'transform .2s ease-out' : 'none';
+      im.style.transform = 'translate(' + z.x + 'px,' + z.y + 'px) scale(' + z.s + ')';
+      tag.style.display = z.s > 1 ? 'block' : 'none';
+      tag.textContent = 'ZOOM ' + (Math.round(z.s * 10) / 10).toString().replace('.', ',') + '×';
+    }
+    // ingrandisce di "ns" tenendo fermo il punto (px, py) dello schermo
+    function zoomAt(ns, px, py) {
+      var r = fig.getBoundingClientRect(), cx = px - r.left - r.width / 2, cy = py - r.top - r.height / 2;
+      ns = Math.max(1, Math.min(5, ns));
+      z.x = cx - (cx - z.x) * ns / z.s; z.y = cy - (cy - z.y) * ns / z.s; z.s = ns;
+    }
+    var start = null, lastTap = 0, ltx = 0, lty = 0;
+    function dist(t) { var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY; return Math.sqrt(dx * dx + dy * dy); }
+    fig.addEventListener('touchstart', function (e) {
+      var t = e.touches;
+      if (t.length === 2) start = { d: dist(t), s: z.s, mx: (t[0].clientX + t[1].clientX) / 2, my: (t[0].clientY + t[1].clientY) / 2, x: z.x, y: z.y, pinch: true };
+      else if (t.length === 1) start = { px: t[0].clientX, py: t[0].clientY, x: z.x, y: z.y, pinch: false };
+    }, { passive: true });
+    fig.addEventListener('touchmove', function (e) {
+      var t = e.touches;
+      if (!start) return;
+      if (t.length === 2 && start.pinch) {
+        e.preventDefault();
+        z.s = start.s; z.x = start.x; z.y = start.y;
+        var mx = (t[0].clientX + t[1].clientX) / 2, my = (t[0].clientY + t[1].clientY) / 2;
+        zoomAt(start.s * dist(t) / start.d, start.mx, start.my);
+        z.x += mx - start.mx; z.y += my - start.my;
+        apply(false);
+      } else if (t.length === 1 && !start.pinch && z.s > 1) {
+        e.preventDefault();
+        z.x = start.x + t[0].clientX - start.px; z.y = start.y + t[0].clientY - start.py;
+        apply(false);
+      }
+    }, { passive: false });
+    fig.addEventListener('touchend', function (e) {
+      if (e.touches.length === 0) {
+        var wasPinch = start && start.pinch; start = null;
+        if (wasPinch) { apply(true); return; }
+        var c = e.changedTouches[0], now = Date.now();
+        if (now - lastTap < 350 && Math.abs(c.clientX - ltx) < 40 && Math.abs(c.clientY - lty) < 40) {
+          lastTap = 0;
+          if (z.s > 1) { z.s = 1; z.x = 0; z.y = 0; } else zoomAt(2.5, c.clientX, c.clientY);
+          apply(true);
+          return;
+        }
+        lastTap = now; ltx = c.clientX; lty = c.clientY;
+      } else if (e.touches.length === 1) {
+        start = { px: e.touches[0].clientX, py: e.touches[0].clientY, x: z.x, y: z.y, pinch: false };
+      }
+    });
+    // col mouse (PC): doppio clic 2,5x / torna intera, rotella per ingrandire
+    fig.addEventListener('dblclick', function (e) {
+      if (z.s > 1) { z.s = 1; z.x = 0; z.y = 0; } else zoomAt(2.5, e.clientX, e.clientY);
+      apply(true);
+    });
+    fig.addEventListener('wheel', function (e) { e.preventDefault(); zoomAt(z.s * (e.deltaY < 0 ? 1.2 : 1 / 1.2), e.clientX, e.clientY); apply(false); }, { passive: false });
+    return { reset: function () { z.s = 1; z.x = 0; z.y = 0; apply(false); }, zoomed: function () { return z.s > 1; } };
+  }
+  zooms.push(makeZoom($('gF1')), makeZoom($('gF2')));
+  function anyZoom() { return zooms[0].zoomed() || zooms[1].zoomed(); }
+
+  function showFoto() {
+    zooms[0].reset(); zooms[1].reset();
+    var empty = !items.length;
+    $('gBody').style.display = empty ? 'none' : 'flex';
+    $('gEmpty').style.display = empty ? 'flex' : 'none';
+    $('gNav').style.display = empty ? 'none' : 'flex';
+    $('gClear').style.display = empty ? 'none' : 'flex';
+    if (empty) { $('gTitle').textContent = 'Storico'; $('gCount').textContent = ''; return; }
+    gi = Math.max(0, Math.min(gi, items.length - 1));
+    var it = items[gi], dt = new Date(it.y, it.mo - 1, it.d), seq = ++gSeq;
+    $('gTitle').innerHTML = it.t + '<small>' + GIORNI[dt.getDay()] + ' ' + (it.d < 10 ? '0' : '') + it.d + '/' +
+      (it.mo < 10 ? '0' : '') + it.mo + '/' + it.y + '</small>';
+    $('gCount').textContent = (gi + 1) + ' / ' + items.length;
+    $('gNew').className = gi === 0 ? 'off' : '';
+    $('gOld').className = gi === items.length - 1 ? 'off' : '';
+    setFoto(1, it.cancello, seq);
+    setFoto(2, it.citofono, seq);
+  }
+  function apriFoto() {
+    gal.style.display = 'flex'; gi = 0; items = [];
+    $('gTitle').textContent = 'Caricamento…'; $('gCount').textContent = '';
+    loadFoto().then(showFoto, function () { items = []; showFoto(); $('gEmpty').textContent = 'Non riesco a leggere le foto.'; });
+  }
+  function vai(d) { if (!items.length) return; var n = gi + d; if (n < 0 || n >= items.length) return; gi = n; showFoto(); }
+  tap($('fotoBtn'), apriFoto);
+  tap($('gClose'), function () { gal.style.display = 'none'; gSeq++; resetClear(); });
+
+  // ---------- svuota storico: primo tocco = "tocca ancora", secondo = finestra di conferma, poi cancella ----------
+  var clearSt = 'idle', clearTimer = null, gClear = $('gClear'), gAsk = $('gAsk');
+  function resetClear() { clearSt = 'idle'; clearTimeout(clearTimer); gClear.className = ''; gClear.textContent = '🗑 SVUOTA STORICO'; }
+  tap(gClear, function () {
+    if (clearSt === 'busy') return;
+    clearTimeout(clearTimer);
+    if (clearSt !== 'confirm') {
+      clearSt = 'confirm'; gClear.className = 'confirm'; gClear.textContent = 'TOCCA ANCORA PER SVUOTARE';
+      clearTimer = setTimeout(resetClear, 5000);
+      return;
+    }
+    resetClear();
+    var n = items.length;
+    $('gAskTxt').innerHTML = 'Cancellare tutto lo storico?<small>' + n + (n === 1 ? ' scampanellata' : ' scampanellate') +
+      '. Le foto non si potranno recuperare.</small>';
+    gAsk.style.display = 'flex';
+  });
+  tap($('gNo'), function () { gAsk.style.display = 'none'; });
+  tap($('gYes'), function () {
+    gAsk.style.display = 'none';
+    clearSt = 'busy'; gClear.textContent = 'CANCELLAZIONE…';
+    hass().callService('shell_command', 'svuota_storico_campanello', {}).then(function () {
+      resetClear(); gi = 0; return loadFoto().then(showFoto);
+    }, function () { resetClear(); gClear.textContent = 'ERRORE, RIPROVA'; });
+  });
+  tap($('gNew'), function () { vai(-1); });
+  tap($('gOld'), function () { vai(1); });
+  // scorrere col dito: verso sinistra = piu' vecchia, verso destra = piu' recente
+  var sx = null;
+  $('gBody').addEventListener('touchstart', function (e) { sx = (e.touches.length === 1 && !anyZoom()) ? e.touches[0].clientX : null; }, { passive: true });
+  $('gBody').addEventListener('touchmove', function (e) { if (e.touches.length > 1 || anyZoom()) sx = null; }, { passive: true });
+  $('gBody').addEventListener('touchend', function (e) {
+    if (sx === null || anyZoom()) { sx = null; return; }
+    var dx = e.changedTouches[0].clientX - sx; sx = null;
+    if (Math.abs(dx) > 60) vai(dx < 0 ? 1 : -1);
+  });
 
   // avvio: aspetta che l'app HA sia pronta
   (function wait(n) {

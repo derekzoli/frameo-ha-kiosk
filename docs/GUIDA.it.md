@@ -53,6 +53,7 @@ http://192.168.1.10:8123/local/cancello.html?cam=camera.XXX&btn=script.apri_canc
 | `decline` | `button.vimar_intercom_rifiuta` | chiude la chiamata su tutto l'impianto |
 | `sound` / `ringsec` | `/local/dingdong.wav` / 180 | suono in ripetizione, si ferma da solo |
 | `zoom` / `zoomsec` | 2 / 30 | doppio tocco = zoom sul punto; ritorno automatico |
+| `wifibtn` | 0 | `1` = icona Wi-Fi colorata in base al segnale e pulsante di riavvio (servono gli script del passo 5) |
 | `energia` | 0 | `1` = mostra in alto produzione solare / consumo casa / prelievo rete |
 | `esole` / `ecasa` / `eprel` | sensori di esempio | entità dei tre valori di energia |
 
@@ -103,11 +104,24 @@ su -c 'pm disable com.adups.fota; pm disable com.adups.fota.sysoper; pm disable 
   ```
   mount -o remount,rw /system
   cp -p /system/bin/install-recovery.sh /system/bin/install-recovery.sh.orig
-  cp kiosk_start.sh /system/bin/ && chmod 755 /system/bin/kiosk_start.sh
+  cp kiosk_start.sh wifi_reset.sh /system/bin/ && chmod 755 /system/bin/kiosk_start.sh /system/bin/wifi_reset.sh
   echo '/system/bin/sh /system/bin/kiosk_start.sh > /dev/null 2>&1 &' >> /system/bin/install-recovery.sh
   mount -o remount,ro /system
   ```
   Lo script apre Fully a fine avvio e lo riapre se si chiude. Va salvato con fine riga Unix (LF).
+  Prima di copiarlo, scrivere in `kiosk_start.sh` gli IP di Home Assistant (`HA=`) e del router (`GW=`).
+
+### Pulsanti Wi-Fi e riavvio, controllo automatico della rete
+`kiosk_start.sh` avvia `wifi_reset.sh`, un mini-server raggiungibile solo dalla cornice stessa (127.0.0.1:8099).
+Con `wifibtn=1` la pagina mostra due icone in basso:
+- **Wi-Fi**: verde, gialla, arancio o rossa in base al segnale (grigia se il mini-server non risponde).
+  Due tocchi spengono e riaccendono il Wi-Fi.
+- **Riavvio**: due tocchi riavviano la cornice (ignorato nei primi 2 minuti dall'accensione).
+
+Inoltre ogni minuto lo script fa 15 ping a Home Assistant e, se vanno male, al router. Dopo 3 controlli negativi di fila
+(almeno 15% persi o 800 ms di ritardo medio, su entrambi) riavvia il Wi-Fi, poi aspetta 10, 20, 40, 60 minuti prima di riprovare.
+Il registro è `/data/local/tmp/wifi_watch.log` e nasce solo se la rete va male.
+Finora il riavvio automatico è stato provato solo in simulazione.
 
 ## 6. ADB via Wi-Fi
 `su -c 'setprop persist.adb.tcp.port 5555'` → `adb connect 192.168.1.20:5555`.
@@ -125,6 +139,9 @@ Con Wi-Fi debole la connessione cade spesso: riconnettere e lanciare comandi bre
   `button.vimar_intercom_rifiuta` (zittisce tutta la casa).
 - Per il cellulare: `www/citofono.html` dentro una plancia HA con una scheda pagina web
   (`homeassistant/dashboard-citofono.json`); usa l'accesso dell'app HA, niente token.
+- `homeassistant/doorbell-history.yaml`: quando suonano arriva la notifica con la foto e si salvano le foto del cancello e
+  del videocitofono in `/media/campanello`, tenute 15 giorni. Nella pagina il tasto **STORICO** le sfoglia (con zoom) e
+  **SVUOTA STORICO** le cancella tutte dopo doppia conferma. Contiene anche gli script usati dai pulsanti della pagina.
 
 ## 9. Problemi incontrati e soluzioni
 | sintomo | causa | soluzione |
@@ -134,6 +151,7 @@ Con Wi-Fi debole la connessione cade spesso: riconnettere e lanciare comandi bre
 | Foto a scatti di 2–4 s | cornice agganciata a un **ripetitore Wi-Fi** collegato via radio | telecamera ridotta + `par=3`; meglio ancora un ripetitore collegato via cavo |
 | La cornice vicinissima al router si scollega dopo 2 s ("reason 34") | radio saturata a -30 dBm | qualche metro di distanza dall'access point |
 | Bloccare l'access point con `bssid=` | Android 6 lo rimette ad "any" | non funziona; `kiosk_start.sh` ha una rete di sicurezza che ripristina la configurazione |
+| Segnale forte ma rete pessima (15–40% di pacchetti persi) | collegamento Wi-Fi degradato, non il segnale | riavvio della cornice; ora c'è il controllo automatico (passo 5) |
 | "SEGNALE PERSO" frequente | soglie troppo sensibili su Wi-Fi con perdite | avviso solo dopo 10 s senza foto, ricarica solo se HA manca da ≥30 s |
 | "SEGNALE PERSO" fisso, icona immagine rotta | la **telecamera** non dava più le foto (servizio HTTP instabile), il video RTSP sì | passare la cornice a `mode=stream`; pulsanti di riavvio telecamere in plancia (`homeassistant/camera-reboot-section.yaml`) |
 | Video MJPEG pieno di quadrettoni | ffmpeg di HA troppo compresso | `-pred 1 -q:v 3` nelle opzioni ONVIF |

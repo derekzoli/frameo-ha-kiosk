@@ -23,6 +23,9 @@ La plancia standard di Home Assistant non ci gira. Qui raccontiamo come abbiamo 
 - Avviso grande **"SEGNALE PERSO… IN ATTESA DI RICONNESSIONE"** con clessidra e ripresa automatica
   dopo un riavvio di HA o un calo del Wi-Fi
 - Barra dei consumi (sole, casa, prelievo dalla rete), facoltativa
+- Icona Wi-Fi facoltativa (`wifibtn=1`), colorata in base al segnale: con due tocchi riavvia il Wi-Fi della cornice.
+  Una seconda icona riavvia la cornice, sempre con due tocchi
+- Sul cellulare: notifica con foto quando suonano e storico delle foto da sfogliare, con zoom
 
 ## Una pagina, cornici diverse
 Ogni cornice apre **la stessa pagina** con parametri diversi nell'indirizzo, così ognuna ha la sua
@@ -33,7 +36,7 @@ plancia senza duplicare il codice:
 .../local/cancello.html?cam=camera.cancello_sub&btn=script.apri_cancello&mode=stream#TOKEN
 
 # cornice su ripetitore: 3 foto in parallelo da una telecamera ridotta, più i consumi
-.../local/cancello.html?cam=camera.cancello_cornice&btn=script.apri_cancello&mode=snap&every=300&par=3&energia=1#TOKEN
+.../local/cancello.html?cam=camera.cancello_cornice&btn=script.apri_cancello&mode=snap&every=300&par=3&energia=1&wifibtn=1#TOKEN
 ```
 
 Il token di Home Assistant va **dopo il `#`**: il browser non lo invia mai al server e non è scritto
@@ -45,9 +48,11 @@ nella pagina (i file in `/local` sono leggibili senza login).
 | `www/cancello.html` | il pannello della cornice (ES5 + XMLHttpRequest, gira su WebView 44) |
 | `www/citofono.html` | lo stesso pannello per il cellulare, dentro una plancia HA (senza token) |
 | `www/dingdong.wav` | suono del campanello |
-| `android/kiosk_start.sh` | avvia Fully Kiosk all'accensione, lo riapre se si chiude, rete di sicurezza Wi-Fi |
+| `android/kiosk_start.sh` | avvia Fully Kiosk all'accensione, lo riapre se si chiude, controllo automatico del Wi-Fi |
+| `android/wifi_reset.sh` | mini-server locale (127.0.0.1:8099) per le icone Wi-Fi e riavvio |
 | `homeassistant/proxy-camera.yaml` | telecamera ridotta per Wi-Fi lento |
 | `homeassistant/dashboard-citofono.json` | plancia citofono per il cellulare |
+| `homeassistant/doorbell-history.yaml` | notifica con foto, storico di 15 giorni, script della chiamata |
 | `homeassistant/camera-reboot-section.yaml` | pulsanti di riavvio delle telecamere |
 | `docs/GUIDA.it.md` | **guida completa passo-passo** con tutti i problemi incontrati |
 

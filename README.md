@@ -23,6 +23,9 @@ The standard Home Assistant dashboard does not run on them. This repo shows how 
 - Large **"SIGNAL LOST… WAITING FOR RECONNECTION"** warning with an hourglass, and automatic recovery
   after Home Assistant restarts or short Wi-Fi drops
 - Optional power bar (solar production, house consumption, grid import)
+- Optional Wi-Fi icon (`wifibtn=1`) coloured by signal strength; two taps restart the frame's Wi-Fi.
+  A second icon reboots the frame, again with two taps
+- On the phone: a notification with a photo when the doorbell rings, and a browsable photo history with zoom
 
 ## One page, different frames
 Every frame opens the **same HTML page** with different URL parameters, so each one gets its own layout
@@ -33,7 +36,7 @@ without duplicating code:
 .../local/cancello.html?cam=camera.gate_substream&btn=script.open_gate&mode=stream#TOKEN
 
 # frame on a Wi-Fi repeater: 3 parallel snapshots from a downscaled camera, plus the energy bar
-.../local/cancello.html?cam=camera.gate_small&btn=script.open_gate&mode=snap&every=300&par=3&energia=1#TOKEN
+.../local/cancello.html?cam=camera.gate_small&btn=script.open_gate&mode=snap&every=300&par=3&energia=1&wifibtn=1#TOKEN
 ```
 
 The Home Assistant token goes **after the `#`**, so the browser never sends it to the server and it is
@@ -45,9 +48,11 @@ never written in the page (files in `/local` are readable without login).
 | `www/cancello.html` | the frame panel (ES5 + XMLHttpRequest, runs on WebView 44) |
 | `www/citofono.html` | the same panel for phones, inside a Home Assistant dashboard (no token needed) |
 | `www/dingdong.wav` | doorbell sound |
-| `android/kiosk_start.sh` | starts Fully Kiosk at boot (the firmware blocks it), restarts it if it closes, Wi-Fi safety net |
+| `android/kiosk_start.sh` | starts Fully Kiosk at boot (the firmware blocks it), restarts it if it closes, Wi-Fi watchdog |
+| `android/wifi_reset.sh` | tiny local server (127.0.0.1:8099) behind the Wi-Fi and reboot icons |
 | `homeassistant/proxy-camera.yaml` | downscaled camera for slow Wi-Fi (~130 KB per snapshot instead of ~450 KB) |
 | `homeassistant/dashboard-citofono.json` | phone doorbell dashboard |
+| `homeassistant/doorbell-history.yaml` | doorbell notification with photo, 15-day photo history, call scripts |
 | `homeassistant/camera-reboot-section.yaml` | dashboard tiles to reboot cameras |
 | `docs/GUIDA.it.md` | full step-by-step guide (Italian) |
 
@@ -56,8 +61,8 @@ never written in the page (files in `/local` are readable without login).
 2. Check the hardware: Android version, root (`su -c id`), WebView version, Wi-Fi link speed.
 3. Copy `www/*` to `/config/www/` in Home Assistant.
 4. Install **Fully Kiosk** (free version, kiosk mode off), set `startURL` to the panel URL with your token.
-5. Disable the Frameo app and OTA updates, install a minimal launcher, and add `android/kiosk_start.sh`
-   to `/system/bin/install-recovery.sh` so the panel starts at boot.
+5. Disable the Frameo app and OTA updates, install a minimal launcher, copy both `android/*.sh` scripts to `/system/bin/`
+   (set your Home Assistant and router IPs in `kiosk_start.sh`) and call `kiosk_start.sh` from `/system/bin/install-recovery.sh` so the panel starts at boot.
 
 The details, including how to edit Fully's settings without losing them, are in [docs/GUIDA.it.md](docs/GUIDA.it.md).
 
@@ -71,6 +76,10 @@ The details, including how to edit Fully's settings without losing them, are in 
 - **Wi-Fi:** a frame connected to a repeater with wireless backhaul got a snapshot every 2–4 s. A downscaled proxy camera
   plus 3 parallel requests brought it to about 0.6 s. Half a metre from the router, the chip was disconnected
   every 2 s (reason 34), so keep a few metres from the access point.
+- **Strong signal, bad link:** a frame showed -39 dBm but lost 15–40% of its packets, with delays up to 3.6 s; a reboot fixed it.
+  So `kiosk_start.sh` checks packet loss and delay every minute instead of trusting the signal, and restarts Wi-Fi after
+  3 bad checks in a row (then waits 10, 20, 40, 60 minutes before trying again). The restart logic has only been tested
+  in simulation so far.
 - **Video quality:** the ONVIF integration's FFmpeg arguments `-pred 1 -q:v 3` give a sharp MJPEG stream.
 - **When the camera is the problem:** one day the camera's HTTP snapshot service became unstable while RTSP still worked.
   Switching the frame to `mode=stream` and adding "reboot camera" tiles to the dashboard fixed it.

@@ -20,6 +20,10 @@
     every = intervallo foto in ms         (default 1000)
     par   = foto richieste in parallelo   (default 1, max 4; 2-3 aiuta con Wi-Fi lento/ripetitori)
     energia = 1 mostra in alto a sinistra sole / casa / prelievo (default spento)
+    wifibtn = 1 pulsantino in basso per riavviare il Wi-Fi della cornice, colorato in base al segnale
+              (verde buono, giallo discreto, arancio debole, rosso pessimo, grigio sconosciuto; serve il mini-server
+              locale 127.0.0.1:8099 avviato da kiosk_start.sh; default spento)
+              se il mini-server lo prevede (GET /caps = reboot) mostra anche il pulsantino che riavvia la cornice
   Il token (Long-Lived Access Token) va DOPO il #: il browser non lo manda mai al server
   e non e' scritto in questo file (la cartella /local e' leggibile senza login).
 -->
@@ -76,6 +80,16 @@
   #energy .pill { display: inline-block; margin-right: 10px; padding: 6px 16px 6px 8px; border-radius: 28px;
     background: rgba(0,0,0,.62); font-size: 26px; font-weight: bold; line-height: 40px; white-space: nowrap; }
   #energy .pill svg { width: 30px; height: 30px; vertical-align: -7px; margin: 0 6px 0 4px; }
+  /* pulsantino riavvio Wi-Fi (solo con wifibtn=1) */
+  #wifi, #reboot { position: absolute; left: 330px; bottom: 22px; height: 56px; min-width: 56px; padding: 0 10px;
+    border-radius: 28px; background: rgba(0,0,0,.55); border: 2px solid rgba(255,255,255,.35);
+    display: none; z-index: 20; font-size: 20px; font-weight: bold; line-height: 56px; text-align: center;
+    box-sizing: border-box; white-space: nowrap; }
+  #reboot { left: 402px; }
+  #wifi svg, #reboot svg { width: 32px; height: 32px; vertical-align: -9px; }
+  #wifi.ask, #wifi.busy, #reboot.ask, #reboot.busy { z-index: 21; }
+  #wifi.ask, #reboot.ask { background: #e65100; border-color: #ffb74d; }
+  #wifi.busy, #reboot.busy { background: #1565c0; border-color: #90caf9; }
 </style>
 </head>
 <body>
@@ -84,6 +98,8 @@
 <div id="msg"></div>
 <div id="lost"><svg class="hg" viewBox="0 0 24 24"><path fill="#ffb300" d="M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6zm10 14.5V20H8v-3.5l4-4 4 4zm-4-5l-4-4V4h8v3.5l-4 4z"/></svg>SEGNALE PERSO<span id="dots">...</span><small>IN ATTESA DI RICONNESSIONE</small></div>
 <div id="clock"></div>
+<div id="wifi"><svg viewBox="0 0 24 24"><path fill="#fff" d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8 3 3 3-3a4.24 4.24 0 0 0-6 0zm-4-4 2 2a7.07 7.07 0 0 1 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg><span id="wifiT"></span></div>
+<div id="reboot"><svg viewBox="0 0 24 24"><path fill="#fff" d="M13 3h-2v10h2V3zm4.83 2.17-1.42 1.42A6.92 6.92 0 0 1 19 12a7 7 0 1 1-11.42-5.42L6.17 5.17A8.93 8.93 0 0 0 3 12a9 9 0 1 0 18 0c0-2.74-1.23-5.18-3.17-6.83z"/></svg><span id="rebootT"></span></div>
 <div id="energy">
   <span class="pill"><svg viewBox="0 0 24 24"><path fill="#ffc107" d="M4 2h16l-2 10H6L4 2zm1.4 2 1.2 6h3.4V4H5.4zm6.6 0v6h3.4l1.2-6H12zM11 13h2v3h3v2H8v-2h3v-3z"/></svg><span id="eSole">–</span></span>
   <span class="pill"><svg viewBox="0 0 24 24"><path fill="#64b5f6" d="M12 3 2 12h3v8h14v-8h3L12 3zm1 15h-2v-4H9l4-6v4h2l-2 6z"/></svg><span id="eCasa">–</span></span>
@@ -480,6 +496,83 @@
       }
     };
     pollEnergy(); setInterval(pollEnergy, 10000);
+  }
+
+  // ---------- pulsantino riavvio Wi-Fi (solo con wifibtn=1) ----------
+  // 1o tocco: chiede conferma (arancione, 4 s). 2o tocco: chiama il mini-server locale della cornice
+  // (127.0.0.1:8099, funziona anche senza rete), che spegne e riaccende il Wi-Fi; dopo 25 s ricarica la pagina.
+  if (param('wifibtn', '0') === '1') {
+    var wb = document.getElementById('wifi'), wt = document.getElementById('wifiT');
+    var wState = 0, wTimer = null;
+    wb.style.display = 'block';
+    var wReset = function () { wState = 0; wb.className = ''; wt.textContent = ''; };
+    var wTap = function (e) {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      if (wState === 2) return;
+      if (wState === 0) {
+        wState = 1; wb.className = 'ask'; wt.textContent = ' RIAVVIO WI-FI?';
+        clearTimeout(wTimer); wTimer = setTimeout(wReset, 4000);
+        return;
+      }
+      clearTimeout(wTimer);
+      wState = 2; wb.className = 'busy'; wt.textContent = ' RIAVVIO WI-FI...';
+      var im = new Image();
+      im.src = 'http://127.0.0.1:8099/wifi?t=' + new Date().getTime();
+      setTimeout(function () { location.reload(); }, 25000);
+    };
+    if ('ontouchstart' in window) wb.addEventListener('touchstart', wTap, false);
+    else wb.addEventListener('click', wTap, false);
+
+    // colore dell'icona in base al segnale (chiede i dBm al mini-server ogni 10 s)
+    var wPath = wb.getElementsByTagName('path')[0];
+    var wColor = function (dbm) {
+      if (dbm === null) return '#9e9e9e';           // mini-server non raggiungibile
+      if (dbm === 0 || dbm < -80) return '#ef5350';  // assente / pessimo
+      if (dbm < -70) return '#ffa726';               // debole
+      if (dbm < -60) return '#ffee58';               // discreto
+      return '#66bb6a';                              // buono
+    };
+    var wPoll = function () {
+      var x = new XMLHttpRequest(), done = false;
+      var fin = function (v) { if (done) return; done = true; wPath.setAttribute('fill', wColor(v)); };
+      x.open('GET', 'http://127.0.0.1:8099/rssi?t=' + new Date().getTime(), true);
+      x.timeout = 5000;
+      x.onload = function () { var v = parseInt(x.responseText, 10); fin(isNaN(v) ? null : v); };
+      x.onerror = x.ontimeout = function () { fin(null); };
+      try { x.send(); } catch (e) { fin(null); }
+    };
+    wPoll(); setInterval(wPoll, 10000);
+
+    // pulsantino riavvio cornice: compare solo se il mini-server della cornice lo prevede (/caps).
+    // 1o tocco: chiede conferma (4 s). 2o tocco: riavvia; se dopo 60 s e' ancora qui, torna normale.
+    var rb = document.getElementById('reboot'), rt = document.getElementById('rebootT');
+    var rState = 0, rTimer = null;
+    var rReset = function () { rState = 0; rb.className = ''; rt.textContent = ''; };
+    var rTap = function (e) {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      if (rState === 2) return;
+      clearTimeout(rTimer);
+      if (rState === 0) {
+        rState = 1; rb.className = 'ask'; rt.textContent = ' RIAVVIO CORNICE?';
+        rTimer = setTimeout(rReset, 4000);
+        return;
+      }
+      rState = 2; rb.className = 'busy'; rt.textContent = ' RIAVVIO CORNICE...';
+      var im = new Image();
+      im.src = 'http://127.0.0.1:8099/reboot?t=' + new Date().getTime();
+      rTimer = setTimeout(rReset, 60000);
+    };
+    if ('ontouchstart' in window) rb.addEventListener('touchstart', rTap, false);
+    else rb.addEventListener('click', rTap, false);
+    var rCaps = function () {
+      var x = new XMLHttpRequest();
+      x.open('GET', 'http://127.0.0.1:8099/caps?t=' + new Date().getTime(), true);
+      x.timeout = 5000;
+      x.onload = function () { if (/reboot/.test(x.responseText)) rb.style.display = 'block'; };
+      x.onerror = x.ontimeout = function () { setTimeout(rCaps, 15000); };
+      try { x.send(); } catch (e) {}
+    };
+    rCaps();
   }
 
   // ---------- orologio ----------

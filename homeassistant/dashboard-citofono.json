@@ -12,7 +12,7 @@
       "cards": [
         {
           "type": "iframe",
-          "url": "/local/citofono.html?v=2",
+          "url": "/local/citofono.html?v=6",
           "allow": "autoplay; fullscreen"
         }
       ]
